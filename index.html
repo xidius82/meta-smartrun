@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'none';">
+  <meta name="theme-color" content="#000000">
+  <title>SmartRun — Prototipo</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="hud" aria-label="SmartRun HUD">
+    <header class="status-bar" aria-live="polite">
+      <span id="stateBadge" class="badge badge-idle">PRONTO</span>
+      <span id="gpsBadge" class="badge badge-muted">GPS: —</span>
+      <span id="wakeBadge" class="badge badge-muted">WL: —</span>
+    </header>
+
+    <section id="signalBanner" class="signal-banner hidden" role="status" aria-live="assertive"></section>
+
+    <!-- View: Active / Idle / Paused HUD -->
+    <section id="runView" class="run-view">
+      <div class="metric-primary">
+        <span id="distanceValue" class="value-xl">0.00</span>
+        <span class="unit-xl">km</span>
+      </div>
+
+      <div class="metrics-secondary">
+        <div class="metric-box">
+          <span class="label">TEMPO</span>
+          <span id="timeValue" class="value-md">00:00</span>
+        </div>
+        <div class="metric-box">
+          <span class="label">PASSO MEDIO</span>
+          <span id="paceValue" class="value-md">—:—</span>
+          <span class="unit-sm">/km</span>
+        </div>
+      </div>
+
+      <p id="diagLine" class="diag-line" aria-live="off">
+        Fix ok: 0 · Scartati: 0 · Gap max: 0s
+      </p>
+
+      <div class="controls">
+        <button id="startBtn" type="button" class="btn btn-primary">Avvia</button>
+        <button id="pauseBtn" type="button" class="btn btn-secondary hidden">Pausa</button>
+        <button id="stopBtn" type="button" class="btn btn-danger hidden">Stop</button>
+      </div>
+    </section>
+
+    <!-- View: Stop Confirmation -->
+    <section id="confirmView" class="confirm-view hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <h1 id="confirmTitle" class="confirm-title">Terminare la corsa?</h1>
+      <p id="confirmStats" class="confirm-stats">0.00 km · 00:00</p>
+      <div class="controls">
+        <button id="cancelStopBtn" type="button" class="btn btn-secondary">Annulla</button>
+        <button id="confirmStopBtn" type="button" class="btn btn-danger">Conferma Stop</button>
+      </div>
+    </section>
+
+    <!-- View: Summary & Share -->
+    <section id="summaryView" class="summary-view hidden" aria-label="Riepilogo corsa">
+      <h1 class="summary-title">Corsa terminata</h1>
+      <div class="summary-primary">
+        <span id="sumDistance" class="value-xl">0.00</span>
+        <span class="unit-xl">km</span>
+      </div>
+      <div class="metrics-secondary">
+        <div class="metric-box">
+          <span class="label">TEMPO</span>
+          <span id="sumTime" class="value-md">00:00</span>
+        </div>
+        <div class="metric-box">
+          <span class="label">PASSO</span>
+          <span id="sumPace" class="value-md">—:—</span>
+          <span class="unit-sm">/km</span>
+        </div>
+      </div>
+      <p id="sumGaps" class="diag-line"></p>
+
+      <div class="controls controls-stack">
+        <a id="whatsappBtn" class="btn btn-whatsapp" href="https://wa.me/" target="_blank" rel="noopener noreferrer">
+          Condividi su WhatsApp
+        </a>
+        <div class="controls-row">
+          <button id="webShareBtn" type="button" class="btn btn-secondary">Web Share</button>
+          <button id="copyBtn" type="button" class="btn btn-secondary">Copia testo</button>
+        </div>
+        <button id="newRunBtn" type="button" class="btn btn-primary">Nuova corsa</button>
+      </div>
+      <p id="shareFeedback" class="share-feedback" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

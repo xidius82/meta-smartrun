@@ -1,0 +1,10 @@
+{
+  "name": "SmartRun (Prototipo)",
+  "short_name": "SmartRun",
+  "description": "Prototipo tracker running minimal per Meta Ray-Ban Display",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "orientation": "portrait"
+}
