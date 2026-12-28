@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smartrun-proto-v2';
+const CACHE_NAME = 'smartrun-proto-v3';
 const ASSETS = [
   './',
   './index.html',

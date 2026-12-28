@@ -388,35 +388,66 @@
     summaryView.classList.toggle('hidden', view !== 'summary');
   }
 
+  const lastRendered = {
+    stateText: '',
+    stateCls: '',
+    gpsText: '',
+    gpsCls: '',
+    bannerMsg: '',
+    km: '',
+    time: '',
+    pace: '',
+    diag: '',
+    pauseText: '',
+    sumGaps: '',
+    waHref: '',
+  };
+
+  function setText(el, key, value) {
+    if (lastRendered[key] !== value) {
+      lastRendered[key] = value;
+      el.textContent = value;
+    }
+  }
+
+  function setClass(el, key, value) {
+    if (lastRendered[key] !== value) {
+      lastRendered[key] = value;
+      el.className = value;
+    }
+  }
+
   // --- Rendering ---
   function render() {
     // State badge
+    let sText = 'STOP';
+    let sCls = 'badge badge-stopped';
     if (state.status === 'idle') {
-      stateBadge.textContent = 'PRONTO';
-      stateBadge.className = 'badge badge-idle';
+      sText = 'PRONTO';
+      sCls = 'badge badge-idle';
     } else if (state.status === 'running') {
-      stateBadge.textContent = 'IN CORSA';
-      stateBadge.className = 'badge badge-running';
+      sText = 'IN CORSA';
+      sCls = 'badge badge-running';
     } else if (state.status === 'paused') {
-      stateBadge.textContent = 'IN PAUSA';
-      stateBadge.className = 'badge badge-paused';
-    } else {
-      stateBadge.textContent = 'STOP';
-      stateBadge.className = 'badge badge-stopped';
+      sText = 'IN PAUSA';
+      sCls = 'badge badge-paused';
     }
+    setText(stateBadge, 'stateText', sText);
+    setClass(stateBadge, 'stateCls', sCls);
 
     // GPS badge
+    let gText = 'GPS: —';
+    let gCls = 'badge badge-muted';
     if (gpsErrorText) {
-      gpsBadge.textContent = 'GPS: ERR';
-      gpsBadge.className = 'badge badge-warn';
+      gText = 'GPS: ERR';
+      gCls = 'badge badge-warn';
     } else if (state.lastFixAccuracyM !== null && state.status === 'running') {
       const ok = state.lastFixAccuracyM <= MAX_ACCURACY_M;
-      gpsBadge.textContent = `GPS: ±${state.lastFixAccuracyM}m`;
-      gpsBadge.className = ok ? 'badge badge-ok' : 'badge badge-warn';
-    } else {
-      gpsBadge.textContent = 'GPS: —';
-      gpsBadge.className = 'badge badge-muted';
+      gText = `GPS: ±${state.lastFixAccuracyM}m`;
+      gCls = ok ? 'badge badge-ok' : 'badge badge-warn';
     }
+    setText(gpsBadge, 'gpsText', gText);
+    setClass(gpsBadge, 'gpsCls', gCls);
 
     // Signal gap banner
     let bannerMsg = '';
@@ -433,23 +464,26 @@
         }
       }
     }
-    if (bannerMsg) {
-      signalBanner.textContent = bannerMsg;
-      signalBanner.classList.remove('hidden');
-    } else {
-      signalBanner.classList.add('hidden');
+    if (lastRendered.bannerMsg !== bannerMsg) {
+      lastRendered.bannerMsg = bannerMsg;
+      if (bannerMsg) {
+        signalBanner.textContent = bannerMsg;
+        signalBanner.classList.remove('hidden');
+      } else {
+        signalBanner.classList.add('hidden');
+      }
     }
 
     // Metrics
     const km = formatDistanceKm(state.distanceM);
     const time = formatDuration(state.elapsedMs);
     const pace = formatPace(state.distanceM, state.elapsedMs);
+    const diag = `Fix: ${state.acceptedFixes} · Scart: ${state.discardedAcc + state.discardedJump} · Gap max: ${state.maxGapSec}s · Standby: ${state.standbyEvents}`;
 
-    distanceValue.textContent = km;
-    timeValue.textContent = time;
-    paceValue.textContent = pace;
-
-    diagLine.textContent = `Fix: ${state.acceptedFixes} · Scart: ${state.discardedAcc + state.discardedJump} · Gap max: ${state.maxGapSec}s · Standby: ${state.standbyEvents}`;
+    setText(distanceValue, 'km', km);
+    setText(timeValue, 'time', time);
+    setText(paceValue, 'pace', pace);
+    setText(diagLine, 'diag', diag);
 
     // Controls
     startBtn.classList.toggle('hidden', state.status !== 'idle');
@@ -461,19 +495,29 @@
       'hidden',
       state.status !== 'running' && state.status !== 'paused'
     );
-    pauseBtn.textContent = state.status === 'paused' ? 'Riprendi' : 'Pausa';
+    setText(
+      pauseBtn,
+      'pauseText',
+      state.status === 'paused' ? 'Riprendi' : 'Pausa'
+    );
 
-    // Summary
-    sumDistance.textContent = km;
-    sumTime.textContent = time;
-    sumPace.textContent = pace;
-    sumGaps.textContent =
-      state.gapCount > 0
-        ? `Attenzione: ${state.gapCount} buchi GPS (max ${state.maxGapSec}s) · Standby: ${state.standbyEvents}`
-        : `Nessun buco GPS rilevato · Standby: ${state.standbyEvents}`;
+    // Update summary DOM only when stopped (avoids hidden DOM work while running)
+    if (state.status === 'stopped') {
+      sumDistance.textContent = km;
+      sumTime.textContent = time;
+      sumPace.textContent = pace;
+      const gapMsg =
+        state.gapCount > 0
+          ? `Attenzione: ${state.gapCount} buchi GPS (max ${state.maxGapSec}s) · Standby: ${state.standbyEvents}`
+          : `Nessun buco GPS rilevato · Standby: ${state.standbyEvents}`;
+      setText(sumGaps, 'sumGaps', gapMsg);
 
-    const shareText = buildShareText();
-    whatsappBtn.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+      const href = `https://wa.me/?text=${encodeURIComponent(buildShareText())}`;
+      if (lastRendered.waHref !== href) {
+        lastRendered.waHref = href;
+        whatsappBtn.href = href;
+      }
+    }
   }
 
   // --- Events ---

@@ -40,6 +40,7 @@ body {
   flex-direction: column;
   justify-content: space-between;
   background: var(--bg);
+  contain: layout style paint;
 }
 
 .status-bar {
@@ -156,6 +157,7 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  contain: layout style paint;
 }
 
 .label {
