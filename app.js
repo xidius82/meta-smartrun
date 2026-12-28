@@ -35,8 +35,6 @@
   const sumPace = document.getElementById('sumPace');
   const sumGaps = document.getElementById('sumGaps');
   const whatsappBtn = document.getElementById('whatsappBtn');
-  const webShareBtn = document.getElementById('webShareBtn');
-  const copyBtn = document.getElementById('copyBtn');
   const newRunBtn = document.getElementById('newRunBtn');
   const shareFeedback = document.getElementById('shareFeedback');
 
@@ -824,68 +822,9 @@
 
   whatsappBtn.addEventListener('click', () => {
     if (navigator.onLine === false) {
-      shareFeedback.textContent =
-        'Offline: WhatsApp richiede rete (usa Copia testo).';
+      shareFeedback.textContent = 'Offline: WhatsApp richiede connessione di rete.';
     } else {
       shareFeedback.textContent = 'Apertura WhatsApp (wa.me)…';
-    }
-  });
-
-  webShareBtn.addEventListener('click', async () => {
-    if (typeof navigator.share !== 'function') {
-      shareFeedback.textContent =
-        'Web Share non supportata su questo browser.';
-      return;
-    }
-    try {
-      await navigator.share({ title: 'SmartRun', text: buildShareText() });
-      shareFeedback.textContent = 'Condivisione completata.';
-    } catch (err) {
-      if (err && err.name === 'AbortError') {
-        shareFeedback.textContent = 'Condivisione annullata.';
-      } else {
-        shareFeedback.textContent = 'Errore Web Share.';
-      }
-    }
-  });
-
-  copyBtn.addEventListener('click', async () => {
-    const text = buildShareText();
-    if (
-      navigator.clipboard &&
-      typeof navigator.clipboard.writeText === 'function'
-    ) {
-      try {
-        await navigator.clipboard.writeText(text);
-        shareFeedback.textContent = 'Riepilogo copiato negli appunti.';
-        return;
-      } catch (_) {
-        // Fall through to execCommand fallback
-      }
-    }
-
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.left = '-9999px';
-    ta.style.top = '0';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    try {
-      ta.select();
-      ta.setSelectionRange(0, ta.value.length);
-      const copied = document.execCommand('copy');
-      shareFeedback.textContent = copied
-        ? 'Riepilogo copiato negli appunti.'
-        : 'Copia non riuscita.';
-    } catch (_) {
-      shareFeedback.textContent = 'Copia non riuscita.';
-    } finally {
-      if (ta.parentNode) {
-        ta.parentNode.removeChild(ta);
-      }
-      copyBtn.focus();
     }
   });
 
