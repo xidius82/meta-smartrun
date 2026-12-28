@@ -9,6 +9,7 @@
   --wa: #25d366;
   --surface: #111111;
   --border: #27272a;
+  --font-min: 18px;
 }
 
 * {
@@ -49,10 +50,10 @@ body {
 }
 
 .badge {
-  font-size: 14px;
+  font-size: var(--font-min);
   font-weight: 700;
-  letter-spacing: 0.04em;
-  padding: 6px 10px;
+  letter-spacing: 0.03em;
+  padding: 4px 10px;
   border-radius: 999px;
   border: 2px solid var(--border);
   white-space: nowrap;
@@ -97,11 +98,11 @@ body {
 
 .signal-banner {
   margin-top: 8px;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   border: 2px solid var(--warn);
   color: var(--warn);
-  font-size: 16px;
+  font-size: var(--font-min);
   font-weight: 700;
   text-align: center;
 }
@@ -127,7 +128,7 @@ body {
 }
 
 .value-xl {
-  font-size: 96px;
+  font-size: 88px;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -150,17 +151,17 @@ body {
   background: var(--surface);
   border: 2px solid var(--border);
   border-radius: 16px;
-  padding: 14px 10px;
+  padding: 10px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .label {
-  font-size: 13px;
+  font-size: var(--font-min);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em;
   color: var(--muted);
 }
 
@@ -172,13 +173,13 @@ body {
 }
 
 .unit-sm {
-  font-size: 14px;
+  font-size: var(--font-min);
   color: var(--muted);
   font-weight: 600;
 }
 
 .diag-line {
-  font-size: 14px;
+  font-size: var(--font-min);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -256,8 +257,8 @@ body {
 }
 
 .share-feedback {
-  min-height: 22px;
-  font-size: 15px;
+  min-height: 24px;
+  font-size: var(--font-min);
   font-weight: 600;
   color: var(--focus);
 }

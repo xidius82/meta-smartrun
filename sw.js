@@ -1,10 +1,11 @@
-const CACHE_NAME = 'smartrun-proto-v1';
+const CACHE_NAME = 'smartrun-proto-v2';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './icon-192.png',
 ];
 
 self.addEventListener('install', (event) => {
