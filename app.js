@@ -559,10 +559,36 @@
     startBtn.focus();
   }
 
-  function showView(view) {
+  function viewFromHash() {
+    const h = (window.location.hash || '').replace(/^#/, '');
+    if (h === 'run' || h === 'confirm' || h === 'summary') return h;
+    return null;
+  }
+
+  function defaultViewForStatus() {
+    return state.status === 'stopped' ? 'summary' : 'run';
+  }
+
+  function showView(view, options = {}) {
+    const { push = true, replace = false } = options;
     runView.classList.toggle('hidden', view !== 'run');
     confirmView.classList.toggle('hidden', view !== 'confirm');
     summaryView.classList.toggle('hidden', view !== 'summary');
+
+    if (typeof window.history !== 'undefined' && window.history.pushState) {
+      const targetHash = `#${view}`;
+      const currentView =
+        (window.history.state && window.history.state.view) || viewFromHash();
+      try {
+        if (replace) {
+          window.history.replaceState({ view }, '', targetHash);
+        } else if (push && (currentView !== view || window.location.hash !== targetHash)) {
+          window.history.pushState({ view }, '', targetHash);
+        }
+      } catch (_) {
+        // Ignore history errors in restricted contexts
+      }
+    }
   }
 
   const lastRendered = {
@@ -876,6 +902,32 @@
     }
   });
 
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('popstate', (event) => {
+      let target =
+        (event.state && event.state.view) ||
+        viewFromHash() ||
+        defaultViewForStatus();
+      if (target === 'confirm' && state.status !== 'running' && state.status !== 'paused') {
+        target = defaultViewForStatus();
+      }
+      if (target === 'summary' && state.status !== 'stopped') {
+        target = defaultViewForStatus();
+      }
+      showView(target, { push: false });
+      render();
+      if (target === 'confirm') {
+        cancelStopBtn.focus();
+      } else if (target === 'summary') {
+        whatsappBtn.focus();
+      } else if (state.status === 'running' || state.status === 'paused') {
+        pauseBtn.focus();
+      } else {
+        startBtn.focus();
+      }
+    });
+  }
+
   // --- Boot / Recovery ---
   if ('wakeLock' in navigator) {
     updateWakeBadge('OFF', 'badge-muted');
@@ -888,16 +940,16 @@
     state.lastValidFix = null;
     state.lastTickAt = Date.now();
     saveState();
-    showView('run');
+    showView('run', { replace: true });
     startGpsWatch();
     startTick();
     requestWakeLock();
   } else if (state.status === 'paused') {
-    showView('run');
+    showView('run', { replace: true });
   } else if (state.status === 'stopped') {
-    showView('summary');
+    showView('summary', { replace: true });
   } else {
-    showView('run');
+    showView('run', { replace: true });
   }
 
   render();
