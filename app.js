@@ -49,6 +49,7 @@
       lastValidFix: null, // { lat, lng, ts, acc }
       lastAnyFixTs: null,
       lastFixAccuracyM: null,
+      lastGapRefElapsedMs: 0,
       acceptedFixes: 0,
       discardedAcc: 0,
       discardedJump: 0,
@@ -56,6 +57,9 @@
       maxGapSec: 0,
       inGap: false,
       standbyEvents: 0,
+      gpsError: null,
+      lastGpsError: null,
+      gpsErrorCount: 0,
       startedAt: null,
       stoppedAt: null,
     };
@@ -65,7 +69,52 @@
   let watchId = null;
   let tickInterval = null;
   let wakeLock = null;
-  let gpsErrorText = null;
+
+  function toNonNegNum(val, fallback = 0) {
+    return typeof val === 'number' && Number.isFinite(val) && val >= 0
+      ? val
+      : fallback;
+  }
+
+  function toNonNegInt(val, fallback = 0) {
+    return typeof val === 'number' && Number.isFinite(val) && val >= 0
+      ? Math.floor(val)
+      : fallback;
+  }
+
+  function toOptionalNonNegInt(val) {
+    return typeof val === 'number' && Number.isFinite(val) && val >= 0
+      ? Math.floor(val)
+      : null;
+  }
+
+  function toOptionalString(val) {
+    return typeof val === 'string' && val.length > 0 ? val : null;
+  }
+
+  function sanitizeLastValidFix(fix) {
+    if (!fix || typeof fix !== 'object') return null;
+    if (
+      typeof fix.lat === 'number' &&
+      Number.isFinite(fix.lat) &&
+      typeof fix.lng === 'number' &&
+      Number.isFinite(fix.lng) &&
+      typeof fix.ts === 'number' &&
+      Number.isFinite(fix.ts) &&
+      fix.ts >= 0 &&
+      typeof fix.acc === 'number' &&
+      Number.isFinite(fix.acc) &&
+      fix.acc >= 0
+    ) {
+      return {
+        lat: fix.lat,
+        lng: fix.lng,
+        ts: fix.ts,
+        acc: Math.round(fix.acc),
+      };
+    }
+    return null;
+  }
 
   // --- Persistence ---
   function saveState() {
@@ -81,11 +130,57 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed.status !== 'string') return null;
-      return { ...createInitialState(), ...parsed };
+      if (!parsed || typeof parsed !== 'object') return null;
+      const validStatuses = ['idle', 'running', 'paused', 'stopped'];
+      if (!validStatuses.includes(parsed.status)) return null;
+
+      const base = createInitialState();
+      const elapsedMs = toNonNegNum(parsed.elapsedMs, 0);
+      const lastGapRefElapsedMs = Math.min(
+        elapsedMs,
+        toNonNegNum(parsed.lastGapRefElapsedMs, 0)
+      );
+
+      return {
+        ...base,
+        status: parsed.status,
+        distanceM: toNonNegNum(parsed.distanceM, 0),
+        elapsedMs,
+        lastTickAt: toOptionalNonNegInt(parsed.lastTickAt),
+        lastValidFix: sanitizeLastValidFix(parsed.lastValidFix),
+        lastAnyFixTs: toOptionalNonNegInt(parsed.lastAnyFixTs),
+        lastFixAccuracyM: toOptionalNonNegInt(parsed.lastFixAccuracyM),
+        lastGapRefElapsedMs,
+        acceptedFixes: toNonNegInt(parsed.acceptedFixes, 0),
+        discardedAcc: toNonNegInt(parsed.discardedAcc, 0),
+        discardedJump: toNonNegInt(parsed.discardedJump, 0),
+        gapCount: toNonNegInt(parsed.gapCount, 0),
+        maxGapSec: toNonNegInt(parsed.maxGapSec, 0),
+        inGap: Boolean(parsed.inGap),
+        standbyEvents: toNonNegInt(parsed.standbyEvents, 0),
+        gpsError: toOptionalString(parsed.gpsError),
+        lastGpsError: toOptionalString(parsed.lastGpsError),
+        gpsErrorCount: toNonNegInt(parsed.gpsErrorCount, 0),
+        startedAt: toOptionalNonNegInt(parsed.startedAt),
+        stoppedAt: toOptionalNonNegInt(parsed.stoppedAt),
+      };
     } catch (_) {
       return null;
     }
+  }
+
+  function getActiveElapsedMs(now = Date.now()) {
+    if (state.status === 'running' && state.lastTickAt !== null) {
+      return state.elapsedMs + Math.max(0, now - state.lastTickAt);
+    }
+    return state.elapsedMs;
+  }
+
+  function getCurrentGapSec(now = Date.now()) {
+    return Math.max(
+      0,
+      Math.floor((getActiveElapsedMs(now) - state.lastGapRefElapsedMs) / 1000)
+    );
   }
 
   // --- Math / Formatting ---
@@ -121,20 +216,68 @@
     const km = meters / 1000;
     const secPerKm = ms / 1000 / km;
     if (!Number.isFinite(secPerKm) || secPerKm > 3600) return '—:—';
-    const m = Math.floor(secPerKm / 60);
-    const s = Math.round(secPerKm % 60);
-    return `${m}:${String(s === 60 ? 0 : s).padStart(2, '0')}`;
+    const totalSec = Math.round(secPerKm);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function getGpsSummaryInfo() {
+    const activeErr = state.gpsError || state.lastGpsError;
+    if (state.gpsError || (state.gpsErrorCount > 0 && state.acceptedFixes === 0)) {
+      return {
+        caseId: 1,
+        badgeText: 'GPS: ERR',
+        badgeCls: 'badge badge-warn',
+        sumGapsText: `Errore GPS: ${activeErr || 'Sconosciuto'} · Standby: ${state.standbyEvents}`,
+        sumGapsCls: 'diag-line diag-warn',
+        shareSuffix: ` (Errore GPS: ${activeErr || 'Sconosciuto'})`,
+      };
+    }
+    if (state.acceptedFixes === 0) {
+      return {
+        caseId: 2,
+        badgeText: 'GPS: NO FIX',
+        badgeCls: 'badge badge-warn',
+        sumGapsText: `Nessun fix GPS ricevuto · Standby: ${state.standbyEvents}`,
+        sumGapsCls: 'diag-line diag-warn',
+        shareSuffix: ' (Nessun fix GPS)',
+      };
+    }
+    if (state.gapCount > 0 || state.gpsErrorCount > 0) {
+      const sumGapsText =
+        state.gapCount > 0
+          ? `Attenzione: ${state.gapCount} buchi GPS (max ${state.maxGapSec}s)${state.gpsErrorCount > 0 ? ` · ${state.gpsErrorCount} err` : ''} · Standby: ${state.standbyEvents}`
+          : `GPS recuperato (${state.gpsErrorCount} err) · Standby: ${state.standbyEvents}`;
+      const shareSuffix =
+        state.gapCount > 0
+          ? ` (Segnale assente: ${state.gapCount} gap, max ${state.maxGapSec}s${state.gpsErrorCount > 0 ? `, ${state.gpsErrorCount} err GPS` : ''})`
+          : ` (GPS recuperato: ${state.gpsErrorCount} err)`;
+      return {
+        caseId: 3,
+        badgeText: 'GPS: OK',
+        badgeCls: 'badge badge-ok',
+        sumGapsText,
+        sumGapsCls: 'diag-line diag-warn',
+        shareSuffix,
+      };
+    }
+    return {
+      caseId: 4,
+      badgeText: 'GPS: OK',
+      badgeCls: 'badge badge-ok',
+      sumGapsText: `Nessun buco GPS rilevato · Standby: ${state.standbyEvents}`,
+      sumGapsCls: 'diag-line',
+      shareSuffix: '',
+    };
   }
 
   function buildShareText() {
     const km = formatDistanceKm(state.distanceM);
     const time = formatDuration(state.elapsedMs);
     const pace = formatPace(state.distanceM, state.elapsedMs);
-    const gapInfo =
-      state.gapCount > 0
-        ? ` (Segnale assente: ${state.gapCount} gap, max ${state.maxGapSec}s)`
-        : '';
-    return `Corsa SmartRun: ${km} km in ${time} · Passo medio ${pace} /km${gapInfo}`;
+    const { shareSuffix } = getGpsSummaryInfo();
+    return `Corsa SmartRun: ${km} km in ${time} · Passo medio ${pace} /km${shareSuffix}`;
   }
 
   // --- Wake Lock API ---
@@ -148,10 +291,20 @@
       updateWakeBadge('N/A', 'badge-muted');
       return;
     }
+    if (wakeLock && !wakeLock.released) return;
     try {
-      wakeLock = await navigator.wakeLock.request('screen');
+      const sentinel = await navigator.wakeLock.request('screen');
+      if (state.status !== 'running') {
+        try {
+          await sentinel.release();
+        } catch (_) {}
+        return;
+      }
+      wakeLock = sentinel;
       updateWakeBadge('ON', 'badge-ok');
-      wakeLock.addEventListener('release', () => {
+      sentinel.addEventListener('release', () => {
+        if (wakeLock !== sentinel) return;
+        wakeLock = null;
         if (state.status === 'running') {
           updateWakeBadge('OFF', 'badge-warn');
         } else {
@@ -159,16 +312,19 @@
         }
       });
     } catch (_) {
-      updateWakeBadge('ERR', 'badge-warn');
+      if (state.status === 'running') {
+        updateWakeBadge('ERR', 'badge-warn');
+      }
     }
   }
 
   async function releaseWakeLock() {
-    if (wakeLock) {
+    const sentinel = wakeLock;
+    wakeLock = null;
+    if (sentinel) {
       try {
-        await wakeLock.release();
+        await sentinel.release();
       } catch (_) {}
-      wakeLock = null;
     }
     if ('wakeLock' in navigator) {
       updateWakeBadge('OFF', 'badge-muted');
@@ -180,12 +336,15 @@
   // --- GPS watchPosition ---
   function startGpsWatch() {
     if (!('geolocation' in navigator)) {
-      gpsErrorText = 'GPS non supportato';
+      const msg = 'GPS non supportato';
+      state.gpsError = msg;
+      state.lastGpsError = msg;
+      state.gpsErrorCount += 1;
+      saveState();
       render();
       return;
     }
     if (watchId !== null) return;
-    gpsErrorText = null;
     watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
       enableHighAccuracy: true,
       maximumAge: 0,
@@ -203,33 +362,45 @@
   function onPosition(pos) {
     if (state.status !== 'running') return;
     const now = Date.now();
-    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-    gpsErrorText = null;
-    state.lastFixAccuracyM = Math.round(accuracy);
-    state.lastAnyFixTs = now;
+    const coords = pos && pos.coords ? pos.coords : {};
+    const { latitude: lat, longitude: lng, accuracy } = coords;
+    const hasValidAccuracy =
+      typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0;
+    const hasValidCoords =
+      typeof lat === 'number' &&
+      Number.isFinite(lat) &&
+      typeof lng === 'number' &&
+      Number.isFinite(lng);
 
-    if (!Number.isFinite(accuracy) || accuracy > MAX_ACCURACY_M) {
+    state.gpsError = null;
+    state.lastAnyFixTs = now;
+    state.lastFixAccuracyM = hasValidAccuracy ? Math.round(accuracy) : null;
+
+    if (!hasValidCoords || !hasValidAccuracy || accuracy > MAX_ACCURACY_M) {
       state.discardedAcc += 1;
       saveState();
       render();
       return;
     }
 
+    const gapSec = getCurrentGapSec(now);
+    if (gapSec > SIGNAL_GAP_WARN_SEC) {
+      state.maxGapSec = Math.max(state.maxGapSec, gapSec);
+      if (!state.inGap) {
+        state.gapCount += 1;
+      }
+    }
+
     if (state.lastValidFix) {
       const dtSec = (now - state.lastValidFix.ts) / 1000;
-      if (dtSec > SIGNAL_GAP_WARN_SEC) {
-        state.maxGapSec = Math.max(state.maxGapSec, Math.round(dtSec));
-        if (!state.inGap) {
-          state.gapCount += 1;
-        }
-      }
       const dist = haversineM(
         state.lastValidFix.lat,
         state.lastValidFix.lng,
         lat,
         lng
       );
-      const speed = dtSec > 0 ? dist / dtSec : Infinity;
+      const speed =
+        dist < MIN_STEP_M ? 0 : dtSec > 0 ? dist / dtSec : Infinity;
 
       if (speed > MAX_SPEED_MPS) {
         state.discardedJump += 1;
@@ -244,6 +415,7 @@
     }
 
     state.inGap = false;
+    state.lastGapRefElapsedMs = getActiveElapsedMs(now);
     state.lastValidFix = { lat, lng, ts: now, acc: Math.round(accuracy) };
     state.acceptedFixes += 1;
     saveState();
@@ -251,13 +423,17 @@
   }
 
   function onPositionError(err) {
-    if (err.code === 1) {
-      gpsErrorText = 'Permesso GPS negato';
-    } else if (err.code === 2) {
-      gpsErrorText = 'Segnale GPS assente';
-    } else {
-      gpsErrorText = 'Timeout GPS';
+    if (state.status !== 'running') return;
+    let msg = 'Timeout GPS';
+    if (err && err.code === 1) {
+      msg = 'Permesso GPS negato';
+    } else if (err && err.code === 2) {
+      msg = 'Segnale GPS assente';
     }
+    state.gpsError = msg;
+    state.lastGpsError = msg;
+    state.gpsErrorCount += 1;
+    saveState();
     render();
   }
 
@@ -272,16 +448,13 @@
       }
       state.lastTickAt = now;
 
-      const refTs = state.lastValidFix ? state.lastValidFix.ts : state.startedAt;
-      if (refTs) {
-        const gapSec = Math.floor((now - refTs) / 1000);
-        if (gapSec > SIGNAL_GAP_WARN_SEC) {
-          if (!state.inGap) {
-            state.gapCount += 1;
-            state.inGap = true;
-          }
-          state.maxGapSec = Math.max(state.maxGapSec, gapSec);
+      const gapSec = getCurrentGapSec(now);
+      if (gapSec > SIGNAL_GAP_WARN_SEC) {
+        if (!state.inGap) {
+          state.gapCount += 1;
+          state.inGap = true;
         }
+        state.maxGapSec = Math.max(state.maxGapSec, gapSec);
       }
 
       saveState();
@@ -320,6 +493,7 @@
       }
       state.lastTickAt = null;
       // Clear lastValidFix so movement during pause is NOT added on resume
+      // Do NOT clear state.gpsError on pause (cleared only on valid fix, resume, or resetToIdle)
       state.lastValidFix = null;
       state.inGap = false;
       state.status = 'paused';
@@ -332,8 +506,10 @@
       const now = Date.now();
       state.status = 'running';
       state.lastTickAt = now;
+      state.lastGapRefElapsedMs = state.elapsedMs;
       state.lastValidFix = null;
       state.inGap = false;
+      state.gpsError = null;
       saveState();
       startGpsWatch();
       startTick();
@@ -343,13 +519,14 @@
   }
 
   function openStopConfirm() {
-    confirmStats.textContent = `${formatDistanceKm(state.distanceM)} km · ${formatDuration(state.elapsedMs)}`;
     showView('confirm');
+    render();
     cancelStopBtn.focus();
   }
 
   function cancelStopConfirm() {
     showView('run');
+    render();
     stopBtn.focus();
   }
 
@@ -398,8 +575,13 @@
     time: '',
     pace: '',
     diag: '',
+    confirmStats: '',
     pauseText: '',
+    sumDistance: '',
+    sumTime: '',
+    sumPace: '',
     sumGaps: '',
+    sumGapsCls: '',
     waHref: '',
   };
 
@@ -438,10 +620,20 @@
     // GPS badge
     let gText = 'GPS: —';
     let gCls = 'badge badge-muted';
-    if (gpsErrorText) {
+    if (state.status === 'idle') {
+      gText = 'GPS: —';
+      gCls = 'badge badge-muted';
+    } else if (state.status === 'paused') {
+      gText = 'GPS: PAUSA';
+      gCls = 'badge badge-muted';
+    } else if (state.status === 'stopped') {
+      const gpsInfo = getGpsSummaryInfo();
+      gText = gpsInfo.badgeText;
+      gCls = gpsInfo.badgeCls;
+    } else if (state.gpsError) {
       gText = 'GPS: ERR';
       gCls = 'badge badge-warn';
-    } else if (state.lastFixAccuracyM !== null && state.status === 'running') {
+    } else if (state.lastFixAccuracyM !== null) {
       const ok = state.lastFixAccuracyM <= MAX_ACCURACY_M;
       gText = `GPS: ±${state.lastFixAccuracyM}m`;
       gCls = ok ? 'badge badge-ok' : 'badge badge-warn';
@@ -449,18 +641,16 @@
     setText(gpsBadge, 'gpsText', gText);
     setClass(gpsBadge, 'gpsCls', gCls);
 
-    // Signal gap banner
+    // Signal gap banner (suppressed while confirmView modal is open)
+    const isConfirmOpen = !confirmView.classList.contains('hidden');
     let bannerMsg = '';
-    if (state.status === 'running') {
-      if (gpsErrorText) {
-        bannerMsg = gpsErrorText;
+    if (!isConfirmOpen && state.status === 'running') {
+      if (state.gpsError) {
+        bannerMsg = state.gpsError;
       } else {
-        const refTs = state.lastValidFix ? state.lastValidFix.ts : state.startedAt;
-        if (refTs) {
-          const gapSec = Math.floor((Date.now() - refTs) / 1000);
-          if (gapSec > SIGNAL_GAP_WARN_SEC) {
-            bannerMsg = `Segnale assente (${gapSec}s) — km non inventati`;
-          }
+        const gapSec = getCurrentGapSec(Date.now());
+        if (gapSec > SIGNAL_GAP_WARN_SEC) {
+          bannerMsg = `Segnale assente (${gapSec}s) — km non inventati`;
         }
       }
     }
@@ -485,6 +675,10 @@
     setText(paceValue, 'pace', pace);
     setText(diagLine, 'diag', diag);
 
+    if (isConfirmOpen) {
+      setText(confirmStats, 'confirmStats', `${km} km · ${time}`);
+    }
+
     // Controls
     startBtn.classList.toggle('hidden', state.status !== 'idle');
     pauseBtn.classList.toggle(
@@ -503,14 +697,12 @@
 
     // Update summary DOM only when stopped (avoids hidden DOM work while running)
     if (state.status === 'stopped') {
-      sumDistance.textContent = km;
-      sumTime.textContent = time;
-      sumPace.textContent = pace;
-      const gapMsg =
-        state.gapCount > 0
-          ? `Attenzione: ${state.gapCount} buchi GPS (max ${state.maxGapSec}s) · Standby: ${state.standbyEvents}`
-          : `Nessun buco GPS rilevato · Standby: ${state.standbyEvents}`;
-      setText(sumGaps, 'sumGaps', gapMsg);
+      const gpsInfo = getGpsSummaryInfo();
+      setText(sumDistance, 'sumDistance', km);
+      setText(sumTime, 'sumTime', time);
+      setText(sumPace, 'sumPace', pace);
+      setText(sumGaps, 'sumGaps', gpsInfo.sumGapsText);
+      setClass(sumGaps, 'sumGapsCls', gpsInfo.sumGapsCls);
 
       const href = `https://wa.me/?text=${encodeURIComponent(buildShareText())}`;
       if (lastRendered.waHref !== href) {
@@ -519,6 +711,82 @@
       }
     }
   }
+
+  // --- Keyboard / D-Pad & Modal Focus Trap ---
+  function isVisibleFocusable(el) {
+    return Boolean(
+      el &&
+        !el.disabled &&
+        !el.classList.contains('hidden') &&
+        !el.closest('.hidden')
+    );
+  }
+
+  function getActiveControls() {
+    if (!confirmView.classList.contains('hidden')) {
+      return [cancelStopBtn, confirmStopBtn].filter(isVisibleFocusable);
+    }
+    if (!summaryView.classList.contains('hidden')) {
+      return [whatsappBtn, webShareBtn, copyBtn, newRunBtn].filter(
+        isVisibleFocusable
+      );
+    }
+    return [startBtn, pauseBtn, stopBtn].filter(isVisibleFocusable);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const isConfirmOpen = !confirmView.classList.contains('hidden');
+
+    if (isConfirmOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelStopConfirm();
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const controls = getActiveControls();
+        if (controls.length === 0) return;
+        const idx = controls.indexOf(document.activeElement);
+        const nextIdx =
+          idx === -1
+            ? 0
+            : (idx + (e.shiftKey ? -1 : 1) + controls.length) %
+              controls.length;
+        controls[nextIdx].focus();
+        return;
+      }
+    }
+
+    if (
+      e.key === 'ArrowDown' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowLeft'
+    ) {
+      e.preventDefault();
+      const controls = getActiveControls();
+      if (controls.length === 0) return;
+      const idx = controls.indexOf(document.activeElement);
+      if (idx === -1) {
+        controls[0].focus();
+        return;
+      }
+      const delta =
+        e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+      const nextIdx = (idx + delta + controls.length) % controls.length;
+      controls[nextIdx].focus();
+      return;
+    }
+
+    if (
+      (e.key === ' ' || e.key === 'Spacebar') &&
+      document.activeElement === whatsappBtn
+    ) {
+      e.preventDefault();
+      whatsappBtn.click();
+    }
+  });
 
   // --- Events ---
   startBtn.addEventListener('click', startRun);
@@ -529,19 +797,27 @@
   newRunBtn.addEventListener('click', resetToIdle);
 
   whatsappBtn.addEventListener('click', () => {
-    shareFeedback.textContent = 'Apertura WhatsApp (wa.me)…';
+    if (navigator.onLine === false) {
+      shareFeedback.textContent =
+        'Offline: WhatsApp richiede rete (usa Copia testo).';
+    } else {
+      shareFeedback.textContent = 'Apertura WhatsApp (wa.me)…';
+    }
   });
 
   webShareBtn.addEventListener('click', async () => {
-    if (!navigator.share) {
-      shareFeedback.textContent = 'Web Share non supportata su questo browser.';
+    if (typeof navigator.share !== 'function') {
+      shareFeedback.textContent =
+        'Web Share non supportata su questo browser.';
       return;
     }
     try {
-      await navigator.share({ text: buildShareText() });
-      shareFeedback.textContent = 'Condivisione avviata.';
+      await navigator.share({ title: 'SmartRun', text: buildShareText() });
+      shareFeedback.textContent = 'Condivisione completata.';
     } catch (err) {
-      if (err && err.name !== 'AbortError') {
+      if (err && err.name === 'AbortError') {
+        shareFeedback.textContent = 'Condivisione annullata.';
+      } else {
         shareFeedback.textContent = 'Errore Web Share.';
       }
     }
@@ -549,11 +825,41 @@
 
   copyBtn.addEventListener('click', async () => {
     const text = buildShareText();
+    if (
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(text);
+        shareFeedback.textContent = 'Riepilogo copiato negli appunti.';
+        return;
+      } catch (_) {
+        // Fall through to execCommand fallback
+      }
+    }
+
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
     try {
-      await navigator.clipboard.writeText(text);
-      shareFeedback.textContent = 'Riepilogo copiato negli appunti.';
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      const copied = document.execCommand('copy');
+      shareFeedback.textContent = copied
+        ? 'Riepilogo copiato negli appunti.'
+        : 'Copia non riuscita.';
     } catch (_) {
       shareFeedback.textContent = 'Copia non riuscita.';
+    } finally {
+      if (ta.parentNode) {
+        ta.parentNode.removeChild(ta);
+      }
+      copyBtn.focus();
     }
   });
 
@@ -578,7 +884,10 @@
   }
 
   if (state.status === 'running') {
+    state.gpsError = null;
+    state.lastValidFix = null;
     state.lastTickAt = Date.now();
+    saveState();
     showView('run');
     startGpsWatch();
     startTick();
@@ -592,6 +901,14 @@
   }
 
   render();
+
+  if (state.status === 'running' || state.status === 'paused') {
+    pauseBtn.focus();
+  } else if (state.status === 'stopped') {
+    whatsappBtn.focus();
+  } else {
+    startBtn.focus();
+  }
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

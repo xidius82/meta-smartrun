@@ -4,11 +4,12 @@
   --muted: #a1a1aa;
   --focus: #facc15;
   --ok: #22c55e;
+  --accent: #38bdf8;
   --warn: #f59e0b;
   --danger: #ef4444;
   --wa: #25d366;
   --surface: #111111;
-  --border: #27272a;
+  --border: #3f3f46;
   --font-min: 18px;
 }
 
@@ -40,6 +41,10 @@ body {
   flex-direction: column;
   justify-content: space-between;
   background: var(--bg);
+  overflow-x: hidden;
+  overflow-y: auto;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
   contain: layout style paint;
 }
 
@@ -118,6 +123,53 @@ body {
   align-items: center;
   text-align: center;
   padding-top: 12px;
+  padding-bottom: 8px;
+}
+
+.summary-view {
+  justify-content: flex-start;
+  gap: 10px;
+  padding-top: 8px;
+  padding-bottom: 10px;
+}
+
+.summary-view .summary-title {
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.summary-view .value-xl {
+  font-size: 64px;
+  line-height: 1;
+}
+
+.summary-view .unit-xl {
+  font-size: 26px;
+}
+
+.summary-view .metric-box {
+  padding: 6px 8px;
+  gap: 2px;
+}
+
+.summary-view .value-md {
+  font-size: 32px;
+  line-height: 1.05;
+}
+
+.summary-view .controls-stack {
+  margin-top: 4px;
+  gap: 8px;
+}
+
+.summary-view .controls-row {
+  gap: 8px;
+}
+
+.summary-view .btn {
+  min-height: 52px;
+  padding: 8px 14px;
+  font-size: 20px;
 }
 
 .metric-primary,
@@ -186,6 +238,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.diag-warn {
+  color: var(--warn);
+  font-weight: 700;
+}
+
 .controls {
   width: 100%;
   display: flex;
@@ -217,15 +274,24 @@ body {
   text-decoration: none;
   color: var(--fg);
   background: var(--surface);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.btn:focus-visible {
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible {
   outline: 4px solid var(--focus);
   outline-offset: 2px;
 }
 
 .btn-primary {
   background: var(--ok);
+  color: #000000;
+}
+
+.btn-restart {
+  background: var(--accent);
   color: #000000;
 }
 
@@ -259,7 +325,8 @@ body {
 }
 
 .share-feedback {
-  min-height: 24px;
+  min-height: 22px;
+  line-height: 1.2;
   font-size: var(--font-min);
   font-weight: 600;
   color: var(--focus);
